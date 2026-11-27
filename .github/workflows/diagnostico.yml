@@ -1,0 +1,43 @@
+name: Diagnóstico do Gestão (somente leitura)
+
+# Só roda quando alguém dispara manualmente. Não envia nem apaga nada: testa as páginas de fora
+# e lista (por FTP, só leitura) os arquivos que existem na pasta do Gestão no servidor.
+on:
+  workflow_dispatch:
+
+env:
+  BASE: https://vinicolabrasilia.com.br
+
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    steps:
+    - name: 🌐 Respostas das páginas
+      run: |
+        for p in /gestao/painel.php /gestao/index.php /gestao/ /gestao/assets/estilo.css /gestao/e.php /gestao/.user.ini /; do
+          for host in https://vinicolabrasilia.com.br https://www.vinicolabrasilia.com.br; do
+            code=$(curl -sS -A "Mozilla/5.0 (diagnostico)" -o corpo.html -D cab.txt -w '%{http_code} %{content_type} -> %{url_effective}' -L --max-redirs 5 "$host$p" || echo "falhou")
+            titulo=$(grep -o -i '<title>[^<]*' corpo.html | head -1 | sed 's/<title>//I')
+            echo "== $host$p :: $code :: título: ${titulo:-—} :: $(wc -c < corpo.html) bytes"
+            grep -i -E '^(server|x-powered-by|x-redirect-by|location|x-litespeed|set-cookie: (wordpress|hmwp))' cab.txt | head -6 | sed 's/^/     /'
+          done
+        done
+        echo "--- trecho da resposta de /gestao/index.php"
+        curl -sS -A "Mozilla/5.0 (diagnostico)" -L "$BASE/gestao/index.php" | sed 's/<[^>]*>/ /g' | tr -s ' \n' | head -c 700; echo
+
+    - name: 📂 Arquivos no servidor (FTP, só leitura)
+      env:
+        FTP_SERVER: ${{ secrets.FTP_SERVER }}
+        FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+        FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      run: |
+        sudo apt-get install -y -qq lftp > /dev/null
+        lftp -u "$FTP_USERNAME,$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-allow true; set ssl:verify-certificate no; set net:max-retries 2; set net:timeout 20; \
+          echo '--- pasta inicial da conta FTP:'; pwd; cls -la --sort=name; \
+          echo '--- inc/:'; cls -la inc; \
+          echo '--- uploads/:'; cls -la uploads; \
+          echo '--- uploads/comprovantes (quantidade):'; cls -1 uploads/comprovantes | wc -l; \
+          echo '--- .htaccess desta pasta:'; cat .htaccess; \
+          echo '--- pasta acima (public_html), só os nomes:'; cls -1 ..; \
+          echo '--- .htaccess da raiz (public_html):'; cat ../.htaccess; \
+          bye" 2>&1 | grep -v -i -E "password|senha|DB_PASS|define\('DB_" 
