@@ -4,6 +4,9 @@ name: Diagnóstico do Gestão (somente leitura)
 # e lista (por FTP, só leitura) os arquivos que existem na pasta do Gestão no servidor.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - diagnostico   # ramificação separada: não mexe no deploy (que só roda na main)
 
 env:
   BASE: https://vinicolabrasilia.com.br
