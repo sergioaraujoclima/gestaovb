@@ -7,7 +7,10 @@ on:
   workflow_dispatch:
 
 env:
-  SITE_URL: https://www.vinicolabrasilia.com.br/gestao
+  # Desde 11/2026 o domínio principal é a loja (Shopify). O Gestão continua na HostGator: acesso por
+  # gestao.vinicolabrasilia.com.br. HOSTGATOR_IP é o servidor da conta (o mesmo de mail.vinicolabrasilia.com.br).
+  SITE_URL: https://gestao.vinicolabrasilia.com.br
+  HOSTGATOR_IP: 108.179.241.220
 
 jobs:
   web-deploy:
@@ -33,7 +36,8 @@ jobs:
     - name: 🚀 Enviando arquivos via FTP para a HostGator
       uses: SamKirkland/FTP-Deploy-Action@v4.3.5
       with:
-        server: ${{ secrets.FTP_SERVER }}
+        # Direto no servidor da HostGator: o nome do domínio agora leva à Shopify (variável FTP_HOST permite trocar sem mexer aqui).
+        server: ${{ vars.FTP_HOST || '108.179.241.220' }}
         username: ${{ secrets.FTP_USERNAME }}
         password: ${{ secrets.FTP_PASSWORD }}
         protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
@@ -56,6 +60,11 @@ jobs:
           http=$(curl -sS -L -A "Mozilla/5.0 (deploy-check)" -o pagina.html -w '%{http_code}' "$SITE_URL/index.php" || echo 000)
           if [ "$http" = "200" ] && grep -q 'Gestão interna' pagina.html; then
             echo "::notice::Sistema no ar: $SITE_URL"; exit 0
+          fi
+          # Enquanto o subdomínio não existir: confere direto no servidor da HostGator.
+          http2=$(curl -sS -k -L -A "Mozilla/5.0 (deploy-check)" --resolve "vinicolabrasilia.com.br:443:$HOSTGATOR_IP" -o pagina.html -w '%{http_code}' "https://vinicolabrasilia.com.br/gestao/index.php" || echo 000)
+          if [ "$http2" = "200" ] && grep -q 'Gestão interna' pagina.html; then
+            echo "::warning::Arquivos no ar na HostGator, mas $SITE_URL ainda não responde (crie o subdomínio gestao no cPanel)."; exit 0
           fi
           echo "Tentativa $tentativa: HTTP $http"; sleep 20
         done

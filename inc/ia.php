@@ -610,7 +610,21 @@ function ia_destinatarios() {
     }
     return $r;
 }
-function ia_url_sistema() { return defined('APP_URL') ? APP_URL : 'https://www.vinicolabrasilia.com.br/gestao'; }
+// Endereço público do sistema, usado em todo link gerado (e-mails das campanhas, descadastro, cartão do WhatsApp, alertas).
+// Ordem: o que o administrador salvou em Configuração › Endereço do sistema; senão, aprende sozinho no primeiro acesso por um
+// endereço da vinícola (e guarda, para o cron usar); senão, o padrão. O domínio principal passou a ser a loja (Shopify) em 11/2026.
+function ia_url_sistema() {
+    static $u = null; if ($u !== null) return $u;
+    $salvo = function_exists('config') ? trim((string)config('url_sistema', '')) : '';
+    if (preg_match('#^https?://[^/\s]+(/[^\s]*)?$#', $salvo)) return $u = rtrim($salvo, '/');
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    if (PHP_SAPI !== 'cli' && preg_match('/^gestao\.vinicolabrasilia\.com\.br$/', $host)) {
+        $u = 'https://' . $host . rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
+        if (function_exists('config_salvar')) { try { config_salvar('url_sistema', $u); } catch (Throwable $ex) {} }
+        return $u;
+    }
+    return $u = 'https://gestao.vinicolabrasilia.com.br';
+}
 function ia_html_cartoes($cartoes) {
     $cor = ['alta' => '#a02020', 'media' => '#a35a00', 'baixa' => '#655'];
     $h = '';
