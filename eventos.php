@@ -149,13 +149,13 @@ if (isset($_GET['exportar'])) {
     header('Content-Disposition: attachment; filename="eventos-' . $mes . '.csv"');
     $o = fopen('php://output', 'w');
     fwrite($o, "\xEF\xBB\xBF");
-    fputcsv($o, ['Evento', 'Data', 'Horário', 'Cliente', 'CPF', 'CNPJ', 'CEP', 'Número', 'Telefone', 'E-mail', 'Qtd', 'Pessoas canceladas', 'Valor pago', 'Valor estornado', 'Valor líquido', 'Modalidade', 'Recebido', 'Data recebimento', 'Comprovante', 'Presença', 'Estorno', 'NFS-e', 'Comentário'], ';');
+    fputcsv($o, ['Evento', 'Data', 'Horário', 'Cliente', 'CPF', 'CNPJ', 'CEP', 'Número', 'Telefone', 'E-mail', 'Qtd', 'Pessoas canceladas', 'Valor pago', 'Valor estornado', 'Valor líquido', 'Modalidade', 'Recebido', 'Data recebimento', 'Comprovante', 'Presença', 'Estorno', 'NFS-e', 'Comentário'], ';', '"', '');
     foreach ($vendas as $v) {
         $e = $nomes[$v['evento_id']] ?? ['nome' => '', 'data_evento' => '', 'horario' => ''];
         fputcsv($o, [$e['nome'], data_br($e['data_evento']), substr($e['horario'], 0, 5), $v['nome'], $v['cpf'], $v['cnpj'], $v['cep'], $v['numero'], $v['telefone'], $v['email'],
             $v['qtd'], (int)$v['qtd'] - exp_pessoas($v), number_format($v['valor_pago'], 2, ',', ''), number_format(exp_estornado($v), 2, ',', ''), number_format(exp_liquido($v), 2, ',', ''),
             strtoupper($v['modalidade']), $v['recebido'] ? 'Sim' : 'Não', data_br($v['data_recebimento']), $v['comprovante'] ? 'Sim' : 'Não',
-            nome_presenca($v['presenca']), exp_estorno_rotulo($v), nome_nfse($v['nfse_status']) . ($v['nfse_numero'] ? ' nº ' . $v['nfse_numero'] : ''), $v['comentario']], ';');
+            nome_presenca($v['presenca']), exp_estorno_rotulo($v), nome_nfse($v['nfse_status']) . ($v['nfse_numero'] ? ' nº ' . $v['nfse_numero'] : ''), $v['comentario']], ';', '"', '');
     }
     exit;
 }

@@ -48,7 +48,7 @@ function lista_origens() {
             'indicacao' => 'Indicação', 'redes' => 'Redes sociais', 'cd' => 'Entrega do CD', 'erp' => 'ERP (vendas)', 'formulario' => 'Formulário',
             'planilha' => 'Planilha (carga)', 'outro' => 'Outro'];
 }
-function nome_origem($o) { return lista_origens()[$o] ?? ($o ?: '—'); }
+function nome_origem($o) { return lista_origens()[(string)$o] ?? ($o ?: '—'); }
 function nome_sexo($s) { return ['F' => 'Feminino', 'M' => 'Masculino'][$s] ?? 'Não informado'; }
 function nome_aceite($v) { return $v === null || $v === '' ? 'Não perguntado' : ((int)$v ? 'Sim' : 'Não'); }
 

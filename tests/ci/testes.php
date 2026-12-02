@@ -16,7 +16,7 @@ class Nav {
         $c = curl_init($BASE . '/' . ltrim($path, '/'));
         curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_COOKIEJAR => $this->jar, CURLOPT_COOKIEFILE => $this->jar]);
         if ($post !== null) { curl_setopt($c, CURLOPT_POST, true); curl_setopt($c, CURLOPT_POSTFIELDS, $post); }
-        $this->ultimo = (string)curl_exec($c); $this->url = curl_getinfo($c, CURLINFO_EFFECTIVE_URL); $code = curl_getinfo($c, CURLINFO_HTTP_CODE); curl_close($c);
+        $this->ultimo = (string)curl_exec($c); $this->url = curl_getinfo($c, CURLINFO_EFFECTIVE_URL); $code = curl_getinfo($c, CURLINFO_HTTP_CODE);
         return $code;
     }
     function csrf($path = 'painel.php') { $this->req($path); preg_match('/name="csrf" value="([^"]+)"/', $this->ultimo, $m); return $m[1] ?? ''; }

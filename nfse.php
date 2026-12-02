@@ -62,12 +62,12 @@ if (isset($_GET['exportar'])) {
     header('Content-Disposition: attachment; filename="nfse-' . $mes . '-' . $ver . '.csv"');
     $o = fopen('php://output', 'w');
     fwrite($o, "\xEF\xBB\xBF");
-    fputcsv($o, ['Tipo', 'Data', 'Descrição do serviço', 'Valor (líquido)', 'Tomador', 'Pessoa', 'CPF/CNPJ', 'CEP', 'Endereço', 'Número', 'Complemento', 'Bairro', 'Cidade', 'UF', 'E-mail', 'Telefone', 'Situação', 'Nº NFS-e', 'Dados faltando'], ';');
+    fputcsv($o, ['Tipo', 'Data', 'Descrição do serviço', 'Valor (líquido)', 'Tomador', 'Pessoa', 'CPF/CNPJ', 'CEP', 'Endereço', 'Número', 'Complemento', 'Bairro', 'Cidade', 'UF', 'E-mail', 'Telefone', 'Situação', 'Nº NFS-e', 'Dados faltando'], ';', '"', '');
     foreach ($lista as $l) {
         $pj = $l['tipo_pessoa'] === 'PJ';
         fputcsv($o, [$l['tipo_venda'] === 'tour' ? 'Tour' : 'Evento', data_br($l['data']), $descricao($l), number_format(exp_liquido($l), 2, ',', ''), $l['nome'], $pj ? 'Jurídica' : 'Física',
             $pj ? $l['cnpj'] : $l['cpf'], $l['cep'], $l['endereco'], $l['numero'], $l['complemento'], $l['bairro'], $l['cidade'], $l['uf'], $l['email'], $l['telefone'],
-            nome_nfse($l['nfse_status']), $l['nfse_numero'], implode(', ', cliente_fiscal_faltando($l))], ';');
+            nome_nfse($l['nfse_status']), $l['nfse_numero'], implode(', ', cliente_fiscal_faltando($l))], ';', '"', '');
     }
     exit;
 }
