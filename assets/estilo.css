@@ -426,3 +426,4 @@ fieldset.nfse-dados .grade{margin:0}
 .nfse-acoes{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .nfse-acoes input{width:120px}
 h2 .btn{margin-left:6px;vertical-align:middle}
+fieldset.nfse-dados .nfse-dica{font-size:12px;margin:6px 0 0}

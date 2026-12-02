@@ -139,8 +139,8 @@ function exp_form_fiscal($cli, $obrigatorio) {
       <?php if ($cli && $falta): ?><p class="aviso erro" id="nfse-falta">Faltam na ficha deste cliente: <?= e(implode(', ', $falta)) ?>.</p><?php endif; ?>
       <div class="grade">
         <label>Tipo<select name="f_tipo" id="f-tipo"<?= $r ?>><option value="PF" <?= !$pj ? 'selected' : '' ?>>Pessoa física</option><option value="PJ" <?= $pj ? 'selected' : '' ?>>Pessoa jurídica</option></select></label>
-        <label class="l2"><span id="f-nome-rot"><?= $pj ? 'Razão social' : 'Nome completo' ?></span>*<input name="f_nome" id="f-nome" maxlength="160" value="<?= e($c['nome']) ?>"<?= $r ?>></label>
-        <label><span id="f-doc-rot"><?= $pj ? 'CNPJ' : 'CPF' ?></span>*<input name="f_doc" id="f-doc" inputmode="numeric" maxlength="18" value="<?= e($pj ? ($c['cnpj'] ?? '') : ($c['cpf'] ?? '')) ?>"<?= $r ?>></label>
+        <label class="l2"><span><span id="f-nome-rot"><?= $pj ? 'Razão social' : 'Nome completo' ?></span>*</span><input name="f_nome" id="f-nome" maxlength="160" value="<?= e($c['nome']) ?>"<?= $r ?>></label>
+        <label><span><span id="f-doc-rot"><?= $pj ? 'CNPJ' : 'CPF' ?></span>*</span><input name="f_doc" id="f-doc" inputmode="numeric" maxlength="18" value="<?= e($pj ? ($c['cnpj'] ?? '') : ($c['cpf'] ?? '')) ?>"<?= $r ?>></label>
         <label>CEP*<input name="f_cep" id="f-cep" inputmode="numeric" maxlength="9" placeholder="00000-000" value="<?= e($c['cep'] ?? '') ?>"<?= $r ?>></label>
         <label class="l2">Endereço (rua, avenida…)<input name="f_endereco" id="f-endereco" maxlength="255" value="<?= e($c['endereco'] ?? '') ?>"></label>
         <label>Número*<input name="f_numero" id="f-numero" maxlength="20" placeholder="ou S/N" value="<?= e($c['numero'] ?? '') ?>"<?= $r ?>></label>
@@ -149,7 +149,7 @@ function exp_form_fiscal($cli, $obrigatorio) {
         <label>Cidade<input name="f_cidade" id="f-cidade" maxlength="100" value="<?= e($c['cidade'] ?? '') ?>"></label>
         <label>UF<input name="f_uf" id="f-uf" maxlength="2" value="<?= e($c['uf'] ?? '') ?>" style="text-transform:uppercase"></label>
       </div>
-      <p class="sub">Ao digitar o CEP, rua, bairro, cidade e UF são preenchidos automaticamente.</p>
+      <p class="sub nfse-dica">Ao digitar o CEP, rua, bairro, cidade e UF são preenchidos automaticamente.</p>
     </fieldset>
     <?php return ob_get_clean();
 }
