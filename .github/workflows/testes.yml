@@ -8,6 +8,9 @@ on:
     branches:
       - testes
 
+permissions:
+  contents: write   # publica as capturas de tela na ramificação "telas-teste"
+
 jobs:
   testes:
     runs-on: ubuntu-latest
@@ -37,6 +40,14 @@ jobs:
       run: |
         if grep -E "PHP (Warning|Notice|Deprecated|Fatal)" /tmp/saida/servidor.log; then echo "::error::O PHP registrou avisos (acima)"; exit 1; fi
         echo "Nenhum aviso do PHP."
+    - name: 📸 Capturas de tela
+      if: success()
+      run: |
+        pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
+        mkdir -p /tmp/telas && python tests/ci/telas.py http://127.0.0.1:8080 /tmp/telas $(date +%Y-%m)
+        cd /tmp/telas && git init -q && git checkout -q -b telas-teste && git add . \
+          && git -c user.name=testes -c user.email=testes@localhost commit -qm "Capturas $(date +%F_%T)" \
+          && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" telas-teste
     - name: 📦 Páginas geradas
       if: always()
       uses: actions/upload-artifact@v4
