@@ -5,6 +5,7 @@ exigir_admin();
 ia_exigir_migracao();
 $pdo = db();
 $msgs = ['msg_tour_chegada' => 'Tour · boas-vindas (1 hora antes)', 'msg_tour_amanha' => 'Tour · confirmação na véspera', 'msg_tour_agradecimento' => 'Tour · agradecimento no dia seguinte',
+    'msg_evento_chegada' => 'Evento · boas-vindas (1 hora antes)', 'msg_evento_amanha' => 'Evento · confirmação na véspera', 'msg_evento_agradecimento' => 'Evento · agradecimento no dia seguinte',
     'msg_convite_clube' => 'Convite para o clube (visitantes)', 'msg_aniversario' => 'Aniversário (usada quando não há campanha de WhatsApp num grupo de aniversariantes)', 'msg_recompra' => 'Recompra (recorrentes que sumiram)',
     'msg_segunda_compra' => 'Segunda compra', 'msg_b2b_reposicao' => 'B2B · reposição', 'msg_b2b_boas_vindas' => 'B2B · boas-vindas (primeira compra)'];
 

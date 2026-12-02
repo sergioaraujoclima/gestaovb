@@ -65,8 +65,8 @@ foreach ($q("SELECT COUNT(v.id) n, MAX(v.data_tour) ultimo FROM clientes c LEFT 
 $ini12 = date('Y-m-01', strtotime('first day of -11 months'));
 $meses = [];
 for ($i = 11; $i >= 0; $i--) { $m = date('Y-m', strtotime("first day of -$i months")); $meses[$m] = ['tours' => 0, 'pessoas' => 0, 'valor' => 0.0]; }
-$s = $pdo->prepare("SELECT SUBSTR(v.data_tour, 1, 7) m, COUNT(*) tours, SUM(v.qtd) pessoas, SUM(v.valor_pago) valor FROM tour_vendas v JOIN clientes c ON c.id = v.cliente_id
-    WHERE $W AND v.data_tour >= ? AND v.data_tour <= ? GROUP BY SUBSTR(v.data_tour, 1, 7)");
+$s = $pdo->prepare("SELECT SUBSTR(v.data_tour, 1, 7) m, COUNT(*) tours, SUM(" . exp_pessoas_sql() . ") pessoas, SUM(" . exp_liquido_sql() . ") valor FROM tour_vendas v JOIN clientes c ON c.id = v.cliente_id
+    WHERE $W AND " . exp_ativo_sql() . " AND v.data_tour >= ? AND v.data_tour <= ? GROUP BY SUBSTR(v.data_tour, 1, 7)");
 $s->execute(array_merge($p, [$ini12, date('Y-m-t')]));
 foreach ($s as $r) if (isset($meses[$r['m']])) $meses[$r['m']] = ['tours' => (int)$r['tours'], 'pessoas' => (int)$r['pessoas'], 'valor' => (float)$r['valor']];
 $t12 = array_sum(array_column($meses, 'tours')); $v12 = array_sum(array_column($meses, 'valor')); $p12 = array_sum(array_column($meses, 'pessoas'));

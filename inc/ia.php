@@ -50,6 +50,9 @@ function ia_config_padrao() {
         'link_avaliacao' => '',
         'msg_tour_chegada' => "Olá, {nome}! Tudo pronto para o seu tour hoje às {horario} na Vinícola Brasília. Estamos te esperando! 🍷\nEndereço: {endereco}\nQualquer dúvida, é só responder esta mensagem.",
         'msg_tour_amanha' => "Olá, {nome}! Passando para confirmar seu tour amanhã ({data}) às {horario} na Vinícola Brasília. Podemos contar com você? 🍷",
+        'msg_evento_amanha' => "Olá, {nome}! Passando para confirmar sua presença amanhã ({data}) às {horario} no evento {evento}, na Vinícola Brasília. Podemos contar com você? 🍷",
+        'msg_evento_chegada' => "Olá, {nome}! Tudo pronto para o {evento} hoje às {horario} na Vinícola Brasília. Estamos te esperando! 🍷\nEndereço: {endereco}",
+        'msg_evento_agradecimento' => "Olá, {nome}! Obrigado por participar do {evento} na Vinícola Brasília. Foi um prazer receber você! 🍷\nSe puder, conte como foi: {link_avaliacao}",
         'msg_tour_agradecimento' => "Olá, {nome}! Obrigado pela visita à Vinícola Brasília. Foi um prazer receber você! 🍷\nSe puder, conte como foi a experiência: {link_avaliacao}\nAté a próxima!",
         'msg_convite_clube' => "Olá, {nome}! Que bom que você conheceu a Vinícola Brasília. Que tal fazer parte do nosso clube de benefícios? Membros têm condições especiais nos vinhos e nos eventos. Posso te contar mais?",
         'msg_aniversario' => "Feliz aniversário, {nome}! 🎉 A Vinícola Brasília deseja um ano cheio de bons momentos e bons vinhos. Para comemorar, preparamos uma condição especial para você. Quer saber?",
@@ -157,7 +160,8 @@ function ia_marcar_desatualizado() {
 }
 function ia_semana($d = null) { return date('o-\SW', $d ? strtotime($d) : time()); }
 function ia_q($sql, $p = []) { $s = db()->prepare($sql); $s->execute($p); return $s->fetchAll(); }
-function tour_ativo_sql($a = 'v') { return "($a.estorno IS NULL OR $a.estorno IN ('nenhum', 'negado'))"; }
+// Tour que ainda vale: estorno parcial continua contando (só o estorno do valor inteiro tira o tour das contas).
+function tour_ativo_sql($a = 'v') { return exp_ativo_sql($a); }
 
 // ---------- Regras ----------
 // Roda tudo; cada regra é isolada (uma falha não impede as outras). Sem $forcar, roda no máximo 1 vez por hora.
@@ -166,11 +170,11 @@ function ia_gerar_alertas($forcar = false) {
     $ultima = config('ia_ultima_regra', '');
     // Última alteração relevante na auditoria (pelo id, para não depender do fuso do MySQL): se houve algo depois da última rodada, refaz já.
     $aud = 0;
-    try { $aud = (int)db()->query("SELECT MAX(id) FROM auditoria WHERE entidade IN ('cliente', 'tour', 'entrega', 'venda', 'vendas_importacao', 'campanha', 'grupo')")->fetchColumn(); } catch (Throwable $ex) {}
+    try { $aud = (int)db()->query("SELECT MAX(id) FROM auditoria WHERE entidade IN ('cliente', 'tour', 'evento', 'evento_venda', 'entrega', 'venda', 'vendas_importacao', 'campanha', 'grupo')")->fetchColumn(); } catch (Throwable $ex) {}
     if (!$forcar && $ultima && strtotime($ultima) > time() - 3600 && $aud <= (int)config('ia_ultima_auditoria', '0') && config('ia_versao', '') === APP_VERSAO) return [];
     @set_time_limit(120);
     $erros = [];
-    foreach (['ia_r_tours', 'ia_r_datas', 'ia_r_b2c', 'ia_r_b2b', 'ia_r_geral', 'ia_r_campanhas', 'ia_r_financeiro'] as $f) {
+    foreach (['ia_r_tours', 'ia_r_eventos', 'ia_r_datas', 'ia_r_b2c', 'ia_r_b2b', 'ia_r_geral', 'ia_r_campanhas', 'ia_r_financeiro'] as $f) {
         try { $f(); } catch (Throwable $ex) { $erros[] = $f . ': ' . $ex->getMessage(); }
     }
     config_salvar('ia_ultima_regra', date('Y-m-d H:i:s'));
@@ -182,7 +186,7 @@ function ia_gerar_alertas($forcar = false) {
 
 function ia_r_tours() {
     $hoje = date('Y-m-d'); $amanha = date('Y-m-d', strtotime('+1 day')); $ontem = date('Y-m-d', strtotime('-1 day'));
-    $base = 'SELECT v.id tour_id, v.data_tour, v.horario, v.qtd, v.presenca, v.recebido, v.valor_pago, c.id, c.nome, c.telefone, c.telefone_e164, c.aceita_whatsapp, c.clube_beneficios, c.tipo_pessoa
+    $base = 'SELECT v.id tour_id, v.data_tour, v.horario, ' . exp_pessoas_sql() . ' qtd, v.presenca, v.recebido, ' . exp_liquido_sql() . ' valor_pago, c.id, c.nome, c.telefone, c.telefone_e164, c.aceita_whatsapp, c.clube_beneficios, c.tipo_pessoa
         FROM tour_vendas v JOIN clientes c ON c.id = v.cliente_id WHERE ' . tour_ativo_sql();
     // Chegada: um cartão por horário de hoje, para mandar 1 hora antes.
     $porHora = [];
@@ -227,6 +231,44 @@ function ia_r_tours() {
         'texto' => 'Quem acabou de visitar está no melhor momento para entrar no clube de benefícios.',
         'dados' => ['contatos' => array_map(fn($t) => ia_contato($t, 'msg_convite_clube', [], 'visitou em ' . data_br($t['data_tour'])), array_slice($ts, 0, 40))],
         'link' => 'crm_grupos.php', 'valido_ate' => date('Y-m-d', strtotime('sunday this week'))]);
+}
+
+// Eventos: mesma dinâmica dos tours (confirmar na véspera, boas-vindas 1 hora antes, agradecer, cobrar pagamento pendente).
+function ia_r_eventos() {
+    if (!function_exists('exp_v16') || !exp_v16()) return;
+    $hoje = date('Y-m-d'); $amanha = date('Y-m-d', strtotime('+1 day')); $ontem = date('Y-m-d', strtotime('-1 day'));
+    $base = 'SELECT v.id venda_id, ev.id evento_id, ev.nome evento, ev.data_evento, ev.horario, ' . exp_pessoas_sql() . ' qtd, v.presenca, v.recebido, ' . exp_liquido_sql() . ' valor_pago,
+        c.id, c.nome, c.telefone, c.telefone_e164, c.aceita_whatsapp, c.clube_beneficios, c.tipo_pessoa
+        FROM evento_vendas v JOIN eventos ev ON ev.id = v.evento_id JOIN clientes c ON c.id = v.cliente_id WHERE ' . exp_ativo_sql();
+    $porEv = function ($ts) { $g = []; foreach ($ts as $t) $g[$t['evento_id']][] = $t; return $g; };
+    foreach ($porEv(ia_q("$base AND ev.data_evento = ? AND v.presenca <> 'ausente' ORDER BY c.nome", [$hoje])) as $eid => $ts) {
+        $h = substr($ts[0]['horario'], 0, 5); $envio = date('H:i', strtotime("$hoje $h -1 hour"));
+        ia_cartao(['chave' => "evento_chegada:$eid:$hoje", 'area' => 'enoturismo', 'tipo' => 'evento_chegada', 'prioridade' => 'alta',
+            'titulo' => 'Evento de hoje às ' . $h . ' (' . $ts[0]['evento'] . '): avisar ' . count($ts) . ' cliente(s) a partir das ' . $envio,
+            'texto' => array_sum(array_column($ts, 'qtd')) . ' pessoa(s). Envie a mensagem de boas-vindas 1 hora antes, com o endereço e o horário.',
+            'dados' => ['contatos' => array_map(fn($t) => ia_contato($t, 'msg_evento_chegada', ['evento' => $t['evento'], 'horario' => $h, 'data' => data_br($hoje)], $t['qtd'] . ' pessoa(s)' . ($t['recebido'] ? '' : ' · pagamento pendente')), $ts)],
+            'link' => 'eventos.php?mes=' . substr($hoje, 0, 7) . '#ev-' . $eid, 'quando' => "$hoje $envio:00", 'valido_ate' => $hoje]);
+    }
+    foreach ($porEv(ia_q("$base AND ev.data_evento = ? ORDER BY c.nome", [$amanha])) as $eid => $ts)
+        ia_cartao(['chave' => "evento_amanha:$eid:$amanha", 'area' => 'enoturismo', 'tipo' => 'evento_amanha', 'prioridade' => 'media',
+            'titulo' => 'Confirmar o evento de amanhã (' . $ts[0]['evento'] . ', ' . substr($ts[0]['horario'], 0, 5) . '): ' . count($ts) . ' cliente(s)',
+            'texto' => 'Confirme a presença hoje para organizar mesas e equipe. ' . array_sum(array_column($ts, 'qtd')) . ' pessoa(s) no total.',
+            'dados' => ['contatos' => array_map(fn($t) => ia_contato($t, 'msg_evento_amanha', ['evento' => $t['evento'], 'horario' => substr($t['horario'], 0, 5), 'data' => data_br($amanha)], $t['qtd'] . ' pessoa(s)'), $ts)],
+            'link' => 'eventos.php?mes=' . substr($amanha, 0, 7) . '#ev-' . $eid, 'valido_ate' => $hoje]);
+    foreach ($porEv(ia_q("$base AND ev.data_evento = ? AND v.presenca <> 'ausente' ORDER BY c.nome", [$ontem])) as $eid => $ts)
+        ia_cartao(['chave' => "evento_agradecer:$eid:$ontem", 'area' => 'enoturismo', 'tipo' => 'evento_agradecimento', 'prioridade' => 'media',
+            'titulo' => 'Agradecer quem foi ao ' . $ts[0]['evento'] . ' ontem: ' . count($ts) . ' cliente(s)',
+            'texto' => 'Mande o agradecimento hoje, com o link de avaliação. Confirme também a presença na tela de Eventos: ela libera a NFS-e.',
+            'dados' => ['contatos' => array_map(fn($t) => ia_contato($t, 'msg_evento_agradecimento', ['evento' => $t['evento'], 'data' => data_br($ontem)], $t['qtd'] . ' pessoa(s)' . ($t['presenca'] === 'pendente' ? ' · presença não marcada' : '')), $ts)],
+            'link' => 'eventos.php?mes=' . substr($ontem, 0, 7) . '#ev-' . $eid, 'valido_ate' => date('Y-m-d', strtotime('+1 day'))]);
+    $ts = ia_q("$base AND ev.data_evento < ? AND v.recebido = 0 AND v.presenca <> 'ausente' ORDER BY ev.data_evento", [$hoje]);
+    $ch = 'evento_pagto:' . ia_semana();
+    if ($ts) ia_cartao(['chave' => $ch, 'area' => 'enoturismo', 'tipo' => 'evento_pagamento', 'prioridade' => 'alta',
+        'titulo' => count($ts) . ' venda(s) de evento já realizado com pagamento pendente (' . brl(array_sum(array_column($ts, 'valor_pago'))) . ')',
+        'texto' => 'Confira se o valor entrou e marque como recebido na venda, ou cobre o cliente.',
+        'dados' => ['contatos' => array_map(fn($t) => ia_contato($t, null, [], $t['evento'] . ' · ' . data_br($t['data_evento']) . ' · ' . brl($t['valor_pago'])), $ts)],
+        'link' => 'eventos.php', 'valido_ate' => date('Y-m-d', strtotime('sunday this week'))]);
+    else ia_cartao_retirar($ch);
 }
 
 // Próxima ocorrência de uma data comemorativa a partir de hoje.
@@ -387,7 +429,7 @@ function ia_r_geral() {
         'link' => 'cd_entregas.php', 'valido_ate' => $hoje]);
     else ia_cartao_retirar($ch);
     // Tours: pessoas nos últimos 30 dias contra os 30 anteriores.
-    $p = fn($i, $f) => (int)(ia_q('SELECT COALESCE(SUM(qtd), 0) n FROM tour_vendas v WHERE ' . tour_ativo_sql() . ' AND data_tour >= ? AND data_tour <= ?', [$i, $f])[0]['n']);
+    $p = fn($i, $f) => (int)(ia_q('SELECT COALESCE(SUM(' . exp_pessoas_sql() . '), 0) n FROM tour_vendas v WHERE ' . tour_ativo_sql() . ' AND data_tour >= ? AND data_tour <= ?', [$i, $f])[0]['n']);
     $a = $p(date('Y-m-d', strtotime('-30 days')), date('Y-m-d', strtotime('-1 day'))); $b = $p(date('Y-m-d', strtotime('-60 days')), date('Y-m-d', strtotime('-31 days')));
     if ($b >= 10 && $a < $b * 0.8) ia_cartao(['chave' => "queda_tours:$sem", 'area' => 'geral', 'tipo' => 'queda', 'prioridade' => $a < $b * 0.6 ? 'alta' : 'media',
         'titulo' => 'Tours em queda: ' . $a . ' pessoas nos últimos 30 dias, contra ' . $b . ' nos 30 anteriores (' . round(($a - $b) * 100 / $b) . '%)',
@@ -483,11 +525,11 @@ function ia_resumo_dados() {
     $r['tours_8_semanas'] = [];
     for ($i = 7; $i >= 0; $i--) {
         $ini = date('Y-m-d', strtotime("monday this week -$i weeks")); $fim = date('Y-m-d', strtotime("$ini +6 days"));
-        $x = ia_q('SELECT COUNT(*) tours, COALESCE(SUM(qtd), 0) pessoas, COALESCE(SUM(valor_pago), 0) valor, SUM(CASE WHEN presenca = \'ausente\' THEN qtd ELSE 0 END) ausentes FROM tour_vendas v WHERE ' . tour_ativo_sql() . ' AND data_tour >= ? AND data_tour <= ?', [$ini, $fim])[0];
+        $x = ia_q('SELECT COUNT(*) tours, COALESCE(SUM(' . exp_pessoas_sql() . '), 0) pessoas, COALESCE(SUM(' . exp_liquido_sql() . '), 0) valor, SUM(CASE WHEN presenca = \'ausente\' THEN ' . exp_pessoas_sql() . ' ELSE 0 END) ausentes FROM tour_vendas v WHERE ' . tour_ativo_sql() . ' AND data_tour >= ? AND data_tour <= ?', [$ini, $fim])[0];
         $r['tours_8_semanas'][] = ['semana_de' => $ini] + array_map(fn($v) => round((float)$v, 2), $x);
     }
-    $r['tours_proximos_14_dias'] = ia_q('SELECT data_tour, COUNT(*) reservas, SUM(qtd) pessoas FROM tour_vendas v WHERE ' . tour_ativo_sql() . ' AND data_tour >= ? AND data_tour <= ? GROUP BY data_tour ORDER BY data_tour', [$hoje, date('Y-m-d', strtotime('+14 days'))]);
-    $r['tours_pagamento_pendente'] = ia_q("SELECT COUNT(*) n, COALESCE(SUM(valor_pago), 0) valor FROM tour_vendas v WHERE " . tour_ativo_sql() . " AND recebido = 0 AND data_tour < ?", [$hoje])[0];
+    $r['tours_proximos_14_dias'] = ia_q('SELECT data_tour, COUNT(*) reservas, SUM(' . exp_pessoas_sql() . ') pessoas FROM tour_vendas v WHERE ' . tour_ativo_sql() . ' AND data_tour >= ? AND data_tour <= ? GROUP BY data_tour ORDER BY data_tour', [$hoje, date('Y-m-d', strtotime('+14 days'))]);
+    $r['tours_pagamento_pendente'] = ia_q("SELECT COUNT(*) n, COALESCE(SUM(" . exp_liquido_sql() . "), 0) valor FROM tour_vendas v WHERE " . tour_ativo_sql() . " AND recebido = 0 AND data_tour < ?", [$hoje])[0];
     if (crm_v7()) {
         $r['crm'] = ia_q("SELECT COUNT(*) clientes, SUM(CASE WHEN tipo_pessoa = 'PJ' THEN 1 ELSE 0 END) empresas, SUM(CASE WHEN telefone_e164 LIKE '+55__9%' THEN 1 ELSE 0 END) com_celular,
             SUM(CASE WHEN aceita_whatsapp = 1 THEN 1 ELSE 0 END) aceitam_whatsapp, SUM(CASE WHEN aceita_email = 1 THEN 1 ELSE 0 END) aceitam_email, SUM(clube_beneficios) clube FROM clientes")[0];

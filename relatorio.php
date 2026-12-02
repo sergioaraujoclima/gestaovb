@@ -23,8 +23,9 @@ foreach ($st as $v) {
     }
     $semanas[$n]['linhas'][] = $v;
     foreach ([&$semanas[$n]['soma'], &$geral] as &$s) {
-        $s['vendas']++; $s['pessoas'] += $v['qtd']; $s['total'] += $v['valor_pago'];
-        $s[$v['recebido'] ? 'recebido' : 'pendente'] += $v['valor_pago'];
+        // Valores líquidos: o estorno realizado (total ou parcial) sai do vendido.
+        $s['vendas']++; $s['pessoas'] += exp_pessoas($v); $s['total'] += exp_liquido($v);
+        $s[$v['recebido'] ? 'recebido' : 'pendente'] += exp_liquido($v);
     }
     unset($s);
 }
@@ -56,9 +57,9 @@ require __DIR__ . '/inc/topo.php';
       <td><?= e($v['guia'] ?: '—') ?></td>
       <td><?= (int)$v['qtd'] ?></td>
       <td><?= $v['modalidade'] === 'pix' ? 'Pix' : 'Link' ?></td>
-      <td><?= $v['recebido'] ? 'Recebido' : 'Pendente' ?><?= $v['estorno'] !== 'nenhum' ? ' · ' . e(nome_estorno($v['estorno'])) : '' ?></td>
+      <td><?= $v['recebido'] ? 'Recebido' : 'Pendente' ?><?= $v['estorno'] !== 'nenhum' ? ' · ' . e(exp_estorno_rotulo($v)) : '' ?></td>
       <td><?= e(nome_presenca($v['presenca'])) ?></td>
-      <td class="num"><?= brl($v['valor_pago']) ?></td>
+      <td class="num"><?= brl(exp_liquido($v)) ?><?= exp_estornado($v) > 0 ? '<br><small class="sub">pago ' . brl($v['valor_pago']) . '</small>' : '' ?></td>
     </tr>
   <?php endforeach; ?>
     <tr class="soma">

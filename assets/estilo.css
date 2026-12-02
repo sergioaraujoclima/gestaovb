@@ -419,3 +419,10 @@ details.baixa[open] summary{margin-bottom:8px}
 .cob-filtro{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
 .cob-filtro select,.cob-filtro input{width:auto}
 table.cob td.num,table.cob .tag{white-space:nowrap}
+/* v9.19 · NFS-e, estorno parcial e Eventos */
+fieldset.nfse-dados{border:1px solid var(--borda);border-radius:8px;padding:10px 12px;margin:4px 0}
+fieldset.nfse-dados legend{font-weight:600;color:var(--vinho);padding:0 6px}
+fieldset.nfse-dados .grade{margin:0}
+.nfse-acoes{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.nfse-acoes input{width:120px}
+h2 .btn{margin-left:6px;vertical-align:middle}

@@ -86,7 +86,7 @@ function grupos_contexto($clienteId = null) {
     $pdo = db();
     $w = $clienteId ? ' WHERE c.id = ' . (int)$clienteId : '';
     $agg = [];
-    foreach ($pdo->query('SELECT cliente_id, COUNT(*) n, MAX(data_tour) ultimo, COALESCE(SUM(valor_pago), 0) total FROM tour_vendas' . ($clienteId ? ' WHERE cliente_id = ' . (int)$clienteId : '') . ' GROUP BY cliente_id') as $r) $agg[$r['cliente_id']] = $r;
+    foreach ($pdo->query('SELECT cliente_id, COUNT(*) n, MAX(data_tour) ultimo, COALESCE(SUM(' . exp_liquido_sql('') . '), 0) total FROM tour_vendas WHERE ' . exp_ativo_sql('') . ($clienteId ? ' AND cliente_id = ' . (int)$clienteId : '') . ' GROUP BY cliente_id') as $r) $agg[$r['cliente_id']] = $r;
     $etq = [];
     foreach ($pdo->query('SELECT cliente_id, etiqueta_id FROM crm_cliente_etiqueta' . ($clienteId ? ' WHERE cliente_id = ' . (int)$clienteId : '')) as $r) $etq[$r['cliente_id']][(int)$r['etiqueta_id']] = true;
     // Compras do ERP: quantidade, total, última compra e o que comprou (tipos e produtos).

@@ -1,0 +1,45 @@
+name: Testes automáticos (MySQL)
+
+# Roda ao enviar para a ramificação "testes" (não mexe no deploy, que só roda na main).
+# Monta um MySQL do zero: esquema base + migrações v6 em diante, e testa o sistema pelo HTTP.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - testes
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: 🗄️ Banco de teste (esquema base + migrações)
+      run: |
+        sudo systemctl start mysql
+        M="mysql -uroot -proot --default-character-set=utf8mb4"
+        $M -e "CREATE DATABASE gestao_teste CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        $M gestao_teste < tests/ci/schema_base.sql
+        for v in 6 7 8 9 10 11 12 13 14 15; do echo "migração v$v"; $M gestao_teste < sql/migracao_v$v.sql; done
+        # Estorno antigo ("realizado" sem valor) antes da v16, para testar a conversão da migração.
+        $M gestao_teste -e "INSERT INTO clientes (nome) VALUES ('Cliente Legado'); INSERT INTO tour_vendas (cliente_id, data_tour, horario, qtd, valor_pago, estorno, comentario) VALUES (LAST_INSERT_ID(), '2026-01-10', '10:00', 2, 180, 'realizado', 'legado realizado');"
+        echo "migração v16"; $M gestao_teste < sql/migracao_v16.sql
+    - name: 🌐 Sistema no servidor embutido do PHP
+      run: |
+        php -v | head -1
+        mkdir -p /tmp/site && cp -r . /tmp/site/ && cp tests/ci/config.php /tmp/site/inc/config.php
+        mkdir -p /tmp/site/uploads/comprovantes /tmp/saida
+        (cd /tmp/site && nohup php -d sendmail_path="cat > /dev/null" -d display_errors=1 -d error_reporting=E_ALL -S 127.0.0.1:8080 > /tmp/saida/servidor.log 2>&1 &)
+        sleep 2
+    - name: 🧪 Testes
+      run: php -d error_reporting=E_ALL tests/ci/testes.php http://127.0.0.1:8080 /tmp/site /tmp/saida
+    - name: 🔎 Avisos do PHP durante os testes
+      if: always()
+      run: |
+        if grep -E "PHP (Warning|Notice|Deprecated|Fatal)" /tmp/saida/servidor.log; then echo "::error::O PHP registrou avisos (acima)"; exit 1; fi
+        echo "Nenhum aviso do PHP."
+    - name: 📦 Páginas geradas
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: paginas
+        path: /tmp/saida

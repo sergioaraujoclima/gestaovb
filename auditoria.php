@@ -6,10 +6,10 @@ $ent = $_GET['entidade'] ?? '';
 $q = trim($_GET['q'] ?? '');
 $sql = 'SELECT * FROM auditoria WHERE (usuario_nome LIKE ? OR operacao LIKE ? OR detalhes LIKE ?)';
 $par = ["%$q%", "%$q%", "%$q%"];
-if (in_array($ent, ['tour', 'cliente', 'guia', 'usuario', 'acesso', 'entrega', 'vinicola', 'motorista', 'importacao', 'grupo', 'categoria'], true)) { $sql .= ' AND entidade = ?'; $par[] = $ent; }
+if (in_array($ent, ['tour', 'evento', 'evento_venda', 'nfse', 'cliente', 'guia', 'usuario', 'acesso', 'entrega', 'vinicola', 'motorista', 'importacao', 'grupo', 'categoria'], true)) { $sql .= ' AND entidade = ?'; $par[] = $ent; }
 $st = db()->prepare($sql . ' ORDER BY id DESC LIMIT 500');
 $st->execute($par);
-$rot = ['tour' => 'Tour', 'cliente' => 'Cliente', 'guia' => 'Guia', 'usuario' => 'Usuário', 'acesso' => 'Acesso', 'entrega' => 'CD · Entrega', 'vinicola' => 'CD · Vinícola', 'motorista' => 'CD · Motorista', 'importacao' => 'Importação', 'grupo' => 'Grupo de campanha', 'categoria' => 'Categoria de cliente'];
+$rot = ['tour' => 'Tour', 'evento' => 'Evento', 'evento_venda' => 'Venda de evento', 'nfse' => 'NFS-e', 'cliente' => 'Cliente', 'guia' => 'Guia', 'usuario' => 'Usuário', 'acesso' => 'Acesso', 'entrega' => 'CD · Entrega', 'vinicola' => 'CD · Vinícola', 'motorista' => 'CD · Motorista', 'importacao' => 'Importação', 'grupo' => 'Grupo de campanha', 'categoria' => 'Categoria de cliente'];
 $titulo = 'Auditoria';
 require __DIR__ . '/inc/topo.php';
 ?>

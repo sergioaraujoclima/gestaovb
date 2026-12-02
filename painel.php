@@ -3,10 +3,10 @@ require __DIR__ . '/inc/app.php';
 exigir_login();
 if (!pode_ver_tours()) ir(pagina_inicial());
 $r = resumo_periodo(date('Y-m-01'), date('Y-m-t'));
-$prox = db()->query("SELECT v.data_tour, v.horario, COUNT(*) reservas, SUM(v.qtd) pessoas,
+$prox = db()->query("SELECT v.data_tour, v.horario, COUNT(*) reservas, SUM(" . exp_pessoas_sql() . ") pessoas,
     SUM(CASE WHEN v.recebido=0 THEN 1 ELSE 0 END) pendentes,
     GROUP_CONCAT(DISTINCT g.nome SEPARATOR ', ') guias
-    FROM tour_vendas v LEFT JOIN guias g ON g.id = v.guia_id WHERE v.data_tour >= CURDATE()
+    FROM tour_vendas v LEFT JOIN guias g ON g.id = v.guia_id WHERE v.data_tour >= CURDATE() AND " . exp_ativo_sql() . "
     GROUP BY v.data_tour, v.horario ORDER BY v.data_tour, v.horario LIMIT 20")->fetchAll();
 $titulo = 'Painel';
 require __DIR__ . '/inc/topo.php';

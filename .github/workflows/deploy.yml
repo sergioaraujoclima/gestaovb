@@ -46,6 +46,7 @@ jobs:
           **/.git*
           **/.git*/**
           .github/**
+          tests/**
           sql/**
           README.md
           inc/config.php

@@ -46,16 +46,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $data = $_POST['data_tour'] ?? ''; $hora = $_POST['horario'] ?? '';
     $cliente = (int)($_POST['cliente_id'] ?? 0);
-    $novoNome = trim($_POST['novo_nome'] ?? '');
+    $v16 = exp_v16();
+    $novoNome = trim($_POST[$v16 ? 'f_nome' : 'novo_nome'] ?? '');
     $erroVolta = $volta . ($id ? '&editar=' . $id : '');
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) || !preg_match('/^\d{2}:\d{2}/', $hora) || (!$cliente && $novoNome === '')) {
-        flash('Informe data, horário e cliente.', 'erro'); ir($erroVolta);
+    // Em caso de erro, o que foi digitado volta para o formulário.
+    $falha = function ($msg) use ($erroVolta) { $_SESSION['form_exp'] = ['tipo' => 'tour', 'post' => $_POST]; flash($msg, 'erro'); ir($erroVolta); };
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) || !preg_match('/^\d{2}:\d{2}/', $hora) || (!$cliente && $novoNome === '')) $falha('Informe data, horário e cliente.');
+    // Dados do tomador da NFS-e: obrigatórios no tour novo (ou ao trocar o cliente); num tour antigo, só se forem alterados.
+    $fiscal = null;
+    if ($v16) {
+        $cliReg = $cliente ? linha('clientes', $cliente) : null;
+        $exigir = !$id || ($reg && (int)$reg['cliente_id'] !== $cliente);
+        if ($exigir || exp_fiscal_mudou($cliReg)) { [$fiscal, $err] = cliente_fiscal_do_post($cliente); if ($err) $falha($err); }
     }
+    $qtd = max(1, (int)($_POST['qtd'] ?? 1)); $valor = parse_valor($_POST['valor_pago'] ?? '0');
+    [$est, $err] = exp_estorno_do_post($valor, $qtd);
+    if ($err) $falha($err);
     try {
         $arquivo = salvar_comprovante($_FILES['comprovante'] ?? null);
     } catch (RuntimeException $ex) {
-        flash($ex->getMessage(), 'erro'); ir($erroVolta);
+        $falha($ex->getMessage());
     }
+    if ($fiscal) $cliente = cliente_fiscal_gravar($cliente, $fiscal, 'tour');
     if (!$cliente) {
         if (crm_v7()) {
             [$tf, $e164] = normalizar_telefone($_POST['novo_telefone'] ?? '');
@@ -76,14 +88,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $recebido = isset($_POST['recebido']) ? 1 : 0;
     $modal = ($_POST['modalidade'] ?? 'pix') === 'link' ? 'link' : 'pix';
     $guia = (int)($_POST['guia_id'] ?? 0) ?: null;
-    $estorno = in_array($_POST['estorno'] ?? '', ['nenhum', 'solicitado', 'realizado', 'negado'], true) ? $_POST['estorno'] : 'nenhum';
-    $d = [$cliente, $guia, $data, $hora, max(1, (int)($_POST['qtd'] ?? 1)), parse_valor($_POST['valor_pago'] ?? '0'),
-          $modal, $recebido, $recebido ? (vazio_null($_POST['data_recebimento'] ?? '') ?: date('Y-m-d')) : null,
-          vazio_null($_POST['comentario'] ?? ''), $estorno];
+    $c = ['cliente_id' => $cliente, 'guia_id' => $guia, 'data_tour' => $data, 'horario' => $hora, 'qtd' => $qtd, 'valor_pago' => $valor,
+          'modalidade' => $modal, 'recebido' => $recebido, 'data_recebimento' => $recebido ? (vazio_null($_POST['data_recebimento'] ?? '') ?: date('Y-m-d')) : null,
+          'comentario' => vazio_null($_POST['comentario'] ?? '')] + $est;
     $msg = 'Tour salvo.';
     if ($id) {
-        $d[] = $id;
-        $pdo->prepare('UPDATE tour_vendas SET cliente_id=?, guia_id=?, data_tour=?, horario=?, qtd=?, valor_pago=?, modalidade=?, recebido=?, data_recebimento=?, comentario=?, estorno=? WHERE id=?')->execute($d);
+        $pdo->prepare('UPDATE tour_vendas SET ' . implode(' = ?, ', array_keys($c)) . ' = ? WHERE id = ?')->execute(array_merge(array_values($c), [$id]));
         // Só o Administrador corrige a presença pelo formulário.
         $pres = $_POST['presenca'] ?? '';
         if (eh_admin() && in_array($pres, ['pendente', 'presente', 'ausente'], true) && $pres !== $reg['presenca']) {
@@ -91,10 +101,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([$pres, (int)$GLOBALS['USUARIO']['id'], $id]);
         }
     } else {
-        $d[] = (int)$GLOBALS['USUARIO']['id'];
-        $pdo->prepare('INSERT INTO tour_vendas (cliente_id, guia_id, data_tour, horario, qtd, valor_pago, modalidade, recebido, data_recebimento, comentario, estorno, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')->execute($d);
+        $c['criado_por'] = (int)$GLOBALS['USUARIO']['id'];
+        $pdo->prepare('INSERT INTO tour_vendas (' . implode(', ', array_keys($c)) . ') VALUES (' . implode(',', array_fill(0, count($c), '?')) . ')')->execute(array_values($c));
         $id = (int)$pdo->lastInsertId();
-        registrar_log('tour', $id, 'Inclusão', 'Cliente: ' . valor_legivel('cliente_id', $cliente) . '; tour de ' . data_br($data) . ' ' . substr($hora, 0, 5) . '; ' . $d[4] . ' pessoa(s); ' . brl($d[5]) . ' via ' . valor_legivel('modalidade', $modal));
+        registrar_log('tour', $id, 'Inclusão', 'Cliente: ' . valor_legivel('cliente_id', $cliente) . '; tour de ' . data_br($data) . ' ' . substr($hora, 0, 5) . '; ' . $qtd . ' pessoa(s); ' . brl($valor) . ' via ' . valor_legivel('modalidade', $modal)
+            . ($est['estorno'] === 'realizado' ? '; ' . exp_estorno_rotulo($c) : ''));
         if (enviar_email_tour($id)) { $msg .= ' E-mail de confirmação enviado ao cliente.'; registrar_log('tour', $id, 'E-mail de confirmação enviado'); }
     }
     if ($arquivo || isset($_POST['remover_comprovante'])) {
@@ -111,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ir('tours.php?mes=' . substr($data, 0, 7));
 }
 
-$st = $pdo->prepare("SELECT v.*, c.nome, c.telefone, c.cpf, c.email, g.nome guia FROM tour_vendas v
+$st = $pdo->prepare("SELECT v.*, c.nome, c.telefone, c.cpf, c.email, c.tipo_pessoa, c.cnpj, c.cep, " . (exp_v16() ? 'c.numero' : 'NULL numero') . ", g.nome guia FROM tour_vendas v
     JOIN clientes c ON c.id = v.cliente_id LEFT JOIN guias g ON g.id = v.guia_id
     WHERE v.data_tour BETWEEN ? AND ? ORDER BY v.data_tour, v.horario, c.nome");
 $st->execute([$ini, $fim]);
@@ -122,28 +133,31 @@ if (isset($_GET['exportar'])) {
     header('Content-Disposition: attachment; filename="tours-' . $mes . '.csv"');
     $o = fopen('php://output', 'w');
     fwrite($o, "\xEF\xBB\xBF");
-    fputcsv($o, ['Data', 'Horário', 'Cliente', 'CPF', 'Telefone', 'E-mail', 'Guia/Sommelier', 'Qtd', 'Valor pago', 'Modalidade', 'Recebido', 'Data recebimento', 'Comprovante', 'Presença', 'Estorno', 'Comentário'], ';');
+    fputcsv($o, ['Data', 'Horário', 'Cliente', 'CPF', 'CNPJ', 'CEP', 'Número', 'Telefone', 'E-mail', 'Guia/Sommelier', 'Qtd', 'Pessoas canceladas', 'Valor pago', 'Valor estornado', 'Valor líquido', 'Modalidade', 'Recebido', 'Data recebimento', 'Comprovante', 'Presença', 'Estorno', 'NFS-e', 'Comentário'], ';');
     foreach ($vendas as $v) {
-        fputcsv($o, [data_br($v['data_tour']), substr($v['horario'], 0, 5), $v['nome'], $v['cpf'], $v['telefone'], $v['email'], $v['guia'],
-            $v['qtd'], number_format($v['valor_pago'], 2, ',', ''), strtoupper($v['modalidade']),
+        fputcsv($o, [data_br($v['data_tour']), substr($v['horario'], 0, 5), $v['nome'], $v['cpf'], $v['cnpj'], $v['cep'], $v['numero'], $v['telefone'], $v['email'], $v['guia'],
+            $v['qtd'], (int)$v['qtd'] - exp_pessoas($v), number_format($v['valor_pago'], 2, ',', ''), number_format(exp_estornado($v), 2, ',', ''), number_format(exp_liquido($v), 2, ',', ''), strtoupper($v['modalidade']),
             $v['recebido'] ? 'Sim' : 'Não', data_br($v['data_recebimento']), $v['comprovante'] ? 'Sim' : 'Não',
-            nome_presenca($v['presenca']), nome_estorno($v['estorno']), $v['comentario']], ';');
+            nome_presenca($v['presenca']), exp_estorno_rotulo($v), isset($v['nfse_status']) ? nome_nfse($v['nfse_status']) . ($v['nfse_numero'] ? ' nº ' . $v['nfse_numero'] : '') : '', $v['comentario']], ';');
     }
     exit;
 }
 
-$ed = ['id'=>0,'cliente_id'=>0,'guia_id'=>0,'data_tour'=>'','horario'=>'','qtd'=>1,'valor_pago'=>'','modalidade'=>'pix','recebido'=>0,'data_recebimento'=>'','comentario'=>'','comprovante'=>'','presenca'=>'pendente','estorno'=>'nenhum'];
+$ed = ['id'=>0,'cliente_id'=>0,'guia_id'=>0,'data_tour'=>'','horario'=>'','qtd'=>1,'valor_pago'=>'','modalidade'=>'pix','recebido'=>0,'data_recebimento'=>'','comentario'=>'','comprovante'=>'','presenca'=>'pendente','estorno'=>'nenhum','valor_estornado'=>0,'qtd_cancelada'=>0,'estorno_data'=>null];
 if (!empty($_GET['editar'])) $ed = linha('tour_vendas', (int)$_GET['editar']) ?: $ed;
+// Voltou de um erro: o formulário reabre com o que foi digitado.
+[$ed, $cliForm] = exp_form_retomar('tour', $ed);
 // A tela abre para todos os perfis (para ver a trilha); os campos só ficam liberados para quem pode alterar.
 $podeForm = $ed['id'] ? pode_alterar_tour($ed) : pode_editar();
 // Só o cliente do tour em edição: a escolha de outro é feita pela busca (com milhares de clientes, a lista inteira deixava a tela pesada).
 $cliAtual = $ed['cliente_id'] ? linha('clientes', $ed['cliente_id']) : null;
+$cliFiscal = $cliForm ?: $cliAtual;
 $sg = $pdo->prepare('SELECT id, nome, funcao FROM guias WHERE ativo = 1 OR id = ? ORDER BY nome'); $sg->execute([(int)$ed['guia_id']]);
 $guias = $sg->fetchAll();
 $r = resumo_periodo($ini, $fim);
 $cont = ['presente' => 0, 'ausente' => 0, 'estorno' => 0];
 foreach ($vendas as $v) {
-    if (isset($cont[$v['presenca']])) $cont[$v['presenca']] += $v['qtd'];
+    if (isset($cont[$v['presenca']])) $cont[$v['presenca']] += exp_pessoas($v);
     if ($v['estorno'] === 'solicitado') $cont['estorno']++;
 }
 $ant = date('Y-m', strtotime($ini . ' -1 month'));
@@ -167,6 +181,7 @@ require __DIR__ . '/inc/topo.php';
   <div class="card"><span>Presentes</span><strong><?= $cont['presente'] ?></strong></div>
   <div class="card"><span>Ausentes</span><strong><?= $cont['ausente'] ?></strong></div>
   <div class="card alerta"><span>Estornos solicitados</span><strong><?= $cont['estorno'] ?></strong></div>
+  <?php if ((float)$r['estornado'] > 0): ?><div class="card"><span>Estornado</span><strong><?= brl($r['estornado']) ?></strong><small>já descontado do vendido</small></div><?php endif; ?>
 </div>
 
 <?php if (pode_editar() || $ed['id']): ?>
@@ -192,11 +207,15 @@ require __DIR__ . '/inc/topo.php';
       <input type="hidden" name="cliente_id" id="cli-id" value="<?= (int)$ed['cliente_id'] ?>">
       <input type="search" id="cli-busca" autocomplete="off" placeholder="Digite nome, telefone ou CPF (mín. 2 letras)" value="<?= $cliAtual ? e($cliAtual['nome'] . ($cliAtual['telefone'] ? ' · ' . $cliAtual['telefone'] : '')) : '' ?>">
       <div id="cli-res" class="autocomplete" hidden></div>
-      <span class="sub" id="cli-dica"><?= $cliAtual ? 'Cliente escolhido.' : 'Cliente novo? Deixe a busca em branco e preencha os campos "Novo cliente" abaixo.' ?></span>
+      <span class="sub" id="cli-dica"><?= $cliAtual ? 'Cliente escolhido.' : 'Cliente novo? Deixe a busca em branco e preencha os dados abaixo.' ?></span>
     </div>
+    <?php if (exp_v16()): ?>
+    <?= exp_form_fiscal($cliFiscal, !$ed['id']) ?>
+    <?php else: ?>
     <label class="l2">Novo cliente: nome<input name="novo_nome"></label>
-    <label>Novo cliente: telefone<input name="novo_telefone"></label>
-    <label>Novo cliente: e-mail<input type="email" name="novo_email"></label>
+    <?php endif; ?>
+    <label>Novo cliente: telefone<input name="novo_telefone" value="<?= e($cliForm['_telefone'] ?? '') ?>"></label>
+    <label>Novo cliente: e-mail<input type="email" name="novo_email" value="<?= e($cliForm['_email'] ?? '') ?>"></label>
     <label>Qtd. pessoas<input type="number" name="qtd" min="1" value="<?= (int)$ed['qtd'] ?>"></label>
     <label>Valor pago (R$)<input name="valor_pago" inputmode="decimal" placeholder="0,00" value="<?= $ed['valor_pago'] !== '' ? e(number_format((float)$ed['valor_pago'], 2, ',', '')) : '' ?>"></label>
     <label>Modalidade
@@ -213,13 +232,7 @@ require __DIR__ . '/inc/topo.php';
     <?php if ($ed['comprovante']): ?>
       <label class="check l2"><input type="checkbox" name="remover_comprovante"> Remover comprovante atual</label>
     <?php endif; ?>
-    <label>Estorno
-      <select name="estorno">
-        <?php foreach (['nenhum', 'solicitado', 'realizado', 'negado'] as $x): ?>
-          <option value="<?= $x ?>" <?= $ed['estorno'] === $x ? 'selected' : '' ?>><?= nome_estorno($x) ?></option>
-        <?php endforeach; ?>
-      </select>
-    </label>
+    <?= exp_form_estorno($ed) ?>
     <?php if ($ed['id']): ?>
     <label>Presença<?= eh_admin() ? '' : ' (use os botões da lista)' ?>
       <select name="presenca" <?= eh_admin() ? '' : 'disabled' ?>>
@@ -247,6 +260,7 @@ require __DIR__ . '/inc/topo.php';
   var id = document.getElementById('cli-id'), res = document.getElementById('cli-res'), dica = document.getElementById('cli-dica'), t = null, ultimo = '';
   function limpar() { res.hidden = true; res.innerHTML = ''; }
   busca.addEventListener('input', function () {
+    if (id.value !== '0' && window.expLimparCliente) window.expLimparCliente();
     id.value = 0; dica.textContent = 'Escolha um cliente da lista, ou deixe em branco para cadastrar um novo abaixo.';
     clearTimeout(t); var q = busca.value.trim();
     if (q.length < 2) { limpar(); return; }
@@ -259,7 +273,7 @@ require __DIR__ . '/inc/topo.php';
         lista.forEach(function (c) {
           var b = document.createElement('button'); b.type = 'button';
           b.textContent = c.nome + (c.telefone ? ' · ' + c.telefone : '');
-          b.addEventListener('click', function () { id.value = c.id; busca.value = b.textContent; dica.textContent = 'Cliente escolhido.'; limpar(); });
+          b.addEventListener('click', function () { id.value = c.id; busca.value = b.textContent; dica.textContent = 'Cliente escolhido.'; limpar(); if (window.expPreencherCliente) window.expPreencherCliente(c); });
           res.appendChild(b);
         });
         res.hidden = false;
@@ -269,6 +283,7 @@ require __DIR__ . '/inc/topo.php';
   document.addEventListener('click', function (e) { if (!res.contains(e.target) && e.target !== busca) limpar(); });
 })();
 </script>
+<?= exp_form_script() ?>
 
 <?php endif; ?>
 
@@ -281,7 +296,7 @@ foreach ($vendas as $v):
         if ($grupo !== null) echo '</tbody></table></div>';
         $grupo = $chave;
         $pessoas = 0;
-        foreach ($vendas as $x) if ($x['data_tour'] . ' ' . $x['horario'] === $chave) $pessoas += $x['qtd'];
+        foreach ($vendas as $x) if ($x['data_tour'] . ' ' . $x['horario'] === $chave) $pessoas += exp_pessoas($x);
 ?>
 <h2><?= data_br($v['data_tour']) ?> · <?= dia_semana($v['data_tour']) ?> · <?= e(substr($v['horario'], 0, 5)) ?>h <small><?= (int)$pessoas ?> pessoa(s)</small></h2>
 <div class="cartao rolagem"><table>
@@ -291,15 +306,15 @@ foreach ($vendas as $v):
     <tr>
       <td><?= e($v['nome']) ?></td>
       <td><?= e($v['telefone']) ?></td>
-      <td><?= (int)$v['qtd'] ?></td>
-      <td><?= brl($v['valor_pago']) ?></td>
+      <td><?= exp_pessoas($v) ?><?= exp_pessoas($v) !== (int)$v['qtd'] ? '<br><small class="sub">de ' . (int)$v['qtd'] . '</small>' : '' ?></td>
+      <td><?= brl(exp_liquido($v)) ?><?= exp_estornado($v) > 0 ? '<br><small class="sub">pago ' . brl($v['valor_pago']) . '</small>' : '' ?></td>
       <td><?= $v['modalidade'] === 'pix' ? 'Pix' : 'Link' ?></td>
       <td>
         <?php if ($v['recebido']): ?><span class="tag ok">Recebido <?= data_br($v['data_recebimento']) ?></span><?php else: ?><span class="tag pend">Pendente</span><?php endif; ?>
         <?php if ($v['comprovante']): ?> <a href="comprovante.php?id=<?= (int)$v['id'] ?>" target="_blank">comprovante</a><?php endif; ?>
-        <?php if ($v['estorno'] !== 'nenhum'): ?> <span class="tag <?= $v['estorno'] === 'solicitado' ? 'pend' : 'neutra' ?>"><?= e(nome_estorno($v['estorno'])) ?></span><?php endif; ?>
+        <?php if ($v['estorno'] !== 'nenhum'): ?> <span class="tag <?= $v['estorno'] === 'solicitado' ? 'pend' : 'neutra' ?>"><?= e(exp_estorno_rotulo($v)) ?></span><?php endif; ?>
       </td>
-      <td><span class="tag <?= $v['presenca'] === 'presente' ? 'ok' : ($v['presenca'] === 'ausente' ? 'pend' : 'neutra') ?>"><?= e(nome_presenca($v['presenca'])) ?></span></td>
+      <td><span class="tag <?= $v['presenca'] === 'presente' ? 'ok' : ($v['presenca'] === 'ausente' ? 'pend' : 'neutra') ?>"><?= e(nome_presenca($v['presenca'])) ?></span><?= exp_tags_nfse($v) ?></td>
       <td><?= e($v['guia'] ?: '—') ?></td>
       <td><?= e($v['comentario']) ?></td>
       <td class="acoes">

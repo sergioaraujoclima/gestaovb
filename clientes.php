@@ -79,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exigir_admin();
         $s = $pdo->prepare('SELECT COUNT(*) FROM tour_vendas WHERE cliente_id = ?'); $s->execute([$id]);
         if ($s->fetchColumn()) { flash('Não é possível excluir: o cliente tem tours registrados.', 'erro'); ir($volta); }
+        if (exp_v16()) { $s = $pdo->prepare('SELECT COUNT(*) FROM evento_vendas WHERE cliente_id = ?'); $s->execute([$id]); if ($s->fetchColumn()) { flash('Não é possível excluir: o cliente tem eventos registrados.', 'erro'); ir($volta); } }
         $pdo->beginTransaction();
         $pdo->prepare('DELETE FROM crm_cliente_etiqueta WHERE cliente_id = ?')->execute([$id]);
         $pdo->prepare('DELETE FROM crm_grupo_membros WHERE cliente_id = ?')->execute([$id]);
@@ -194,6 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $mudouAceite = $antes ? ((string)$antes['aceita_whatsapp'] !== (string)$c['aceita_whatsapp'] || (string)$antes['aceita_email'] !== (string)$c['aceita_email'])
                           : ($c['aceita_whatsapp'] !== null || $c['aceita_email'] !== null);
     if ($mudouAceite) { $c['consentimento_em'] = date('Y-m-d H:i:s'); $c['consentimento_origem'] = mb_substr('Ficha · ' . $GLOBALS['USUARIO']['nome'], 0, 60); }
+    if (exp_v16()) { $c['numero'] = vazio_null(mb_substr(texto_limpo($_POST['numero'] ?? ''), 0, 20)); $c['complemento'] = vazio_null(mb_substr(texto_limpo($_POST['complemento'] ?? ''), 0, 60)); }
     $pend = pendencias_cliente($c);
     $c['pendencias'] = $pend ? implode("\n", $pend) : null;
     if ($id) {
@@ -254,7 +256,7 @@ $etqCli = $ed['id'] ? etiquetas_do_cliente($ed['id']) : [];
 $gruposCli = $ed['id'] ? grupos_do_cliente($ed['id']) : [];
 $resumo = null;
 if ($ed['id']) {
-    $s = $pdo->prepare('SELECT COUNT(*) n, MIN(data_tour) primeiro, MAX(data_tour) ultimo, COALESCE(SUM(valor_pago), 0) total FROM tour_vendas WHERE cliente_id = ?');
+    $s = $pdo->prepare('SELECT COUNT(*) n, MIN(data_tour) primeiro, MAX(data_tour) ultimo, COALESCE(SUM(' . exp_liquido_sql('') . '), 0) total FROM tour_vendas WHERE cliente_id = ?');
     $s->execute([$ed['id']]); $resumo = $s->fetch();
 }
 
@@ -323,6 +325,10 @@ require __DIR__ . '/inc/topo.php';
     <label>Outro telefone<input name="telefone2" value="<?= e($ed['telefone2']) ?>"></label>
     <label class="l2">E-mail<input type="email" name="email" value="<?= e($ed['email']) ?>"></label>
     <label class="l2">Endereço<input name="endereco" maxlength="255" value="<?= e($ed['endereco']) ?>"></label>
+    <?php if (exp_v16()): ?>
+    <label>Número<input name="numero" maxlength="20" placeholder="ou S/N" value="<?= e($ed['numero'] ?? '') ?>"></label>
+    <label>Complemento<input name="complemento" maxlength="60" value="<?= e($ed['complemento'] ?? '') ?>"></label>
+    <?php endif; ?>
     <label>Bairro<input name="bairro" maxlength="100" value="<?= e($ed['bairro']) ?>"></label>
     <label>CEP<input name="cep" maxlength="9" inputmode="numeric" value="<?= e($ed['cep']) ?>"></label>
     <label class="l2">Cidade<input name="cidade" maxlength="100" value="<?= e($ed['cidade']) ?>"></label>

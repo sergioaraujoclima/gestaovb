@@ -8,6 +8,8 @@ if (pode_ver_ia()) {
     if (eh_admin()) $modulos['Sugestões da IA']['ia_config.php'] = 'Configuração';
 }
 if (pode_ver_tours()) $modulos['Tour'] = ['painel.php' => 'Painel', 'tours.php' => 'Tours vendidos', 'relatorio.php' => 'Relatório mensal', 'guias.php' => 'Guias / Sommeliers'];
+if (function_exists('pode_ver_eventos') && pode_ver_eventos()) $modulos['Eventos'] = ['eventos.php' => 'Eventos e vendas'];
+if (function_exists('pode_ver_nfse') && pode_ver_nfse()) $modulos['Notas fiscais'] = ['nfse.php' => 'NFS-e (tours e eventos)'];
 if (pode_ver_crm()) {
     $modulos['CRM'] = ['crm_painel.php' => 'Painel de clientes', 'clientes.php' => 'Clientes', 'crm_grupos.php' => 'Grupos de campanha'];
     if (pode_gerir_grupos()) $modulos['CRM']['crm_categorias.php'] = 'Categorias';
@@ -34,7 +36,7 @@ if (eh_admin()) $modulos['Administração'] = ['usuarios.php' => 'Controle de ac
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($titulo ?? APP_NOME) ?> · <?= e(APP_NOME) ?></title>
-<link rel="stylesheet" href="assets/estilo.css?v=9.18">
+<link rel="stylesheet" href="assets/estilo.css?v=9.19">
 </head>
 <body>
 <div class="app">

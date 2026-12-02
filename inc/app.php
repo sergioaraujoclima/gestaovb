@@ -2,7 +2,7 @@
 define('INICIO_PAGINA', microtime(true));
 require __DIR__ . '/config.php';
 define('APP_NOME', 'Gestão Vinícola Brasília');
-define('APP_VERSAO', '9.18');
+define('APP_VERSAO', '9.19');
 define('DIR_COMPROVANTES', dirname(__DIR__) . '/uploads/comprovantes');
 date_default_timezone_set('America/Sao_Paulo');
 
@@ -116,13 +116,16 @@ function nome_funcao($f) {
     $n = ['guia' => 'Guia', 'sommelier' => 'Sommelier', 'ambos' => 'Guia e Sommelier'];
     return $n[$f] ?? '';
 }
+// Totais do período já descontando os estornos realizados (valor líquido = pago − estornado).
 function resumo_periodo($ini, $fim) {
-    $st = db()->prepare("SELECT COUNT(*) vendas, COALESCE(SUM(qtd),0) pessoas,
-        COALESCE(SUM(valor_pago),0) total,
-        COALESCE(SUM(CASE WHEN recebido=1 THEN valor_pago ELSE 0 END),0) recebido,
-        COALESCE(SUM(CASE WHEN recebido=0 THEN valor_pago ELSE 0 END),0) pendente,
-        COALESCE(SUM(CASE WHEN modalidade='pix' THEN valor_pago ELSE 0 END),0) pix,
-        COALESCE(SUM(CASE WHEN modalidade='link' THEN valor_pago ELSE 0 END),0) link
+    $l = exp_liquido_sql(''); $p = exp_pessoas_sql('');
+    $st = db()->prepare("SELECT COUNT(*) vendas, COALESCE(SUM($p),0) pessoas,
+        COALESCE(SUM($l),0) total,
+        COALESCE(SUM(valor_pago - $l),0) estornado,
+        COALESCE(SUM(CASE WHEN recebido=1 THEN $l ELSE 0 END),0) recebido,
+        COALESCE(SUM(CASE WHEN recebido=0 THEN $l ELSE 0 END),0) pendente,
+        COALESCE(SUM(CASE WHEN modalidade='pix' THEN $l ELSE 0 END),0) pix,
+        COALESCE(SUM(CASE WHEN modalidade='link' THEN $l ELSE 0 END),0) link
         FROM tour_vendas WHERE data_tour BETWEEN ? AND ?");
     $st->execute([$ini, $fim]);
     return $st->fetch();
@@ -193,7 +196,7 @@ function pode_alterar_tour($v) {
 
 // ---------- Trilha de auditoria ----------
 function linha($tabela, $id) {
-    if (!in_array($tabela, ['clientes', 'guias', 'tour_vendas', 'usuarios', 'cd_vinicolas', 'cd_motoristas', 'cd_entregas', 'produtos', 'vendas'], true)) return null;
+    if (!in_array($tabela, ['clientes', 'guias', 'tour_vendas', 'usuarios', 'cd_vinicolas', 'cd_motoristas', 'cd_entregas', 'produtos', 'vendas', 'eventos', 'evento_vendas'], true)) return null;
     $s = db()->prepare("SELECT * FROM $tabela WHERE id = ?");
     $s->execute([(int)$id]);
     return $s->fetch() ?: null;
@@ -202,7 +205,7 @@ function registrar_log($entidade, $id, $operacao, $detalhes = '', $quem = null) 
     $u = $quem ?: ($GLOBALS['USUARIO'] ?? null);
     db()->prepare('INSERT INTO auditoria (usuario_id, usuario_nome, entidade, entidade_id, operacao, detalhes) VALUES (?,?,?,?,?,?)')
         ->execute([$u['id'] ?? null, $u['nome'] ?? '—', $entidade, (int)$id, $operacao, mb_substr((string)$detalhes, 0, 2000)]);
-    if (in_array($entidade, ['cliente', 'tour', 'entrega', 'venda', 'vendas_importacao', 'campanha', 'grupo'], true) && function_exists('ia_marcar_desatualizado')) ia_marcar_desatualizado();
+    if (in_array($entidade, ['cliente', 'tour', 'evento', 'evento_venda', 'entrega', 'venda', 'vendas_importacao', 'campanha', 'grupo'], true) && function_exists('ia_marcar_desatualizado')) ia_marcar_desatualizado();
 }
 function valor_legivel($campo, $v) {
     if (($campo === 'aceita_whatsapp' || $campo === 'aceita_email') && ($v === null || $v === '')) return 'Não perguntado';
@@ -230,7 +233,10 @@ function valor_legivel($campo, $v) {
     }
     if (in_array($campo, ['recebido', 'ativo', 'clube_beneficios'], true)) return $v ? 'Sim' : 'Não';
     if (in_array($campo, ['data_tour', 'data_recebimento', 'data_nascimento'], true)) return data_br($v);
-    if ($campo === 'valor_pago') return brl($v);
+    if (in_array($campo, ['valor_pago', 'valor_estornado', 'preco'], true)) return brl($v);
+    if (in_array($campo, ['estorno_data', 'data_evento'], true)) return data_br($v);
+    if ($campo === 'nfse_status') return nome_nfse($v);
+    if ($campo === 'evento_id') { $r = linha('eventos', $v); return $r ? $r['nome'] . ' (' . data_br($r['data_evento']) . ')' : '#' . $v; }
     if ($campo === 'horario') return substr($v, 0, 5);
     if ($campo === 'presenca') return nome_presenca($v);
     if ($campo === 'estorno') return nome_estorno($v);
@@ -251,8 +257,10 @@ function diff_log($antes, $depois) {
         'entregue_em' => 'Entregue em', 'obs_motorista' => 'Observação do motorista',
         'rg' => 'RG', 'cep' => 'CEP', 'origem' => 'Origem', 'interesses' => 'Interesses', 'ultima_interacao' => 'Última interação',
         'categoria_id' => 'Categoria', 'categoria_auto' => 'Categoria automática', 'tipo_pessoa' => 'Tipo', 'cnpj' => 'CNPJ', 'ie' => 'IE', 'im' => 'IM', 'sexo' => 'Sexo', 'sexo_presumido' => 'Sexo presumido', 'telefone2' => 'Outro telefone',
-        'bairro' => 'Bairro', 'vendedor' => 'Vendedor', 'cliente_desde' => 'Cliente desde', 'aceita_whatsapp' => 'Aceita WhatsApp', 'aceita_email' => 'Aceita e-mail', 'ativo' => 'Ativo', 'perfil' => 'Perfil', 'status' => 'Situação', 'tipo' => 'Tipo'];
-    $ignorar = ['id', 'criado_em', 'criado_por', 'senha_hash', 'email_enviado_em', 'presenca_em', 'presenca_por', 'entregue_por', 'telefone_e164', 'pendencias', 'importacao_id', 'atualizado_em', 'consentimento_em', 'consentimento_origem'];
+        'bairro' => 'Bairro', 'vendedor' => 'Vendedor', 'cliente_desde' => 'Cliente desde', 'aceita_whatsapp' => 'Aceita WhatsApp', 'aceita_email' => 'Aceita e-mail', 'ativo' => 'Ativo', 'perfil' => 'Perfil', 'status' => 'Situação', 'tipo' => 'Tipo',
+        'numero' => 'Número', 'complemento' => 'Complemento', 'valor_estornado' => 'Valor estornado', 'estorno_data' => 'Data do estorno', 'qtd_cancelada' => 'Pessoas canceladas',
+        'nfse_status' => 'NFS-e', 'nfse_numero' => 'Número da NFS-e', 'evento_id' => 'Evento', 'data_evento' => 'Data do evento', 'capacidade' => 'Lugares', 'preco' => 'Preço por pessoa'];
+    $ignorar = ['id', 'criado_em', 'criado_por', 'senha_hash', 'nfse_em', 'nfse_por', 'email_enviado_em', 'presenca_em', 'presenca_por', 'entregue_por', 'telefone_e164', 'pendencias', 'importacao_id', 'atualizado_em', 'consentimento_em', 'consentimento_origem'];
     $m = [];
     foreach ($depois as $c => $novo) {
         if (in_array($c, $ignorar, true) || (string)($antes[$c] ?? '') === (string)$novo) continue;
@@ -394,3 +402,4 @@ function enviar_extrato_cd($vinicolaId, $mes, $quem = null) {
 
 require_once __DIR__ . '/crm.php';
 require_once __DIR__ . '/cd_financeiro.php';
+require_once __DIR__ . '/experiencias.php';
