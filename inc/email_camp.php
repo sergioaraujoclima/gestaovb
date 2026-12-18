@@ -187,7 +187,10 @@ function email_agendados_processar($maxTotal = 60, $quem = 'Sistema (automático
         if ($c['fim'] && $c['fim'] < $hoje) continue;
         $a = camp_agenda($c); if (!$a || !$a['pendentes']) continue;
         $devidos = (int)floor((time() - $a['inicio']) / ($a['intervalo'] * 60)) + 1 - $a['feitos'];
-        $qtd = min($devidos, $maxTotal, email_restante_hora());
+        // Atraso (ex.: tarefa agendada que ficou parada): não manda tudo de uma vez. Cada rodada (15 min) envia no máximo
+        // o que cabe no intervalo calibrado; o resto segue no mesmo ritmo e o término previsto se ajusta.
+        $porRodada = (int)ceil(15 / max(2, $a['intervalo'])) + 1;
+        $qtd = min($devidos, $porRodada, $maxTotal, email_restante_hora());
         if ($qtd <= 0) { $r[] = $c['titulo'] . ': nada vencido agora' . (email_restante_hora() <= 0 ? ' (limite da hora atingido)' : ''); continue; }
         [$ok, $fal, $rest] = email_lote($c, $qtd, $quem);
         $maxTotal -= $ok + $fal;
